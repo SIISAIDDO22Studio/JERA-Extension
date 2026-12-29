@@ -1,0 +1,203 @@
+CREATE SCHEMA IF NOT EXISTS jera;
+
+-- Constants
+CREATE OR REPLACE FUNCTION jera.rho() RETURNS DOUBLE PRECISION AS $$ SELECT 1.324717957244746; $$ LANGUAGE SQL IMMUTABLE;
+CREATE OR REPLACE FUNCTION jera.phi() RETURNS DOUBLE PRECISION AS $$ SELECT 1.618033988749895; $$ LANGUAGE SQL IMMUTABLE;
+CREATE OR REPLACE FUNCTION jera.e()   RETURNS DOUBLE PRECISION AS $$ SELECT 2.718281828459045; $$ LANGUAGE SQL IMMUTABLE;
+CREATE OR REPLACE FUNCTION jera.pi()  RETURNS DOUBLE PRECISION AS $$ SELECT 3.141592653589793; $$ LANGUAGE SQL IMMUTABLE;
+CREATE OR REPLACE FUNCTION jera.tau() RETURNS DOUBLE PRECISION AS $$ SELECT 2.0 * 3.141592653589793; $$ LANGUAGE SQL IMMUTABLE;
+
+-- Dynamic Expression Helper (replaces 'n' or 'x' in SQL math strings)
+CREATE OR REPLACE FUNCTION jera._eval(fn TEXT, var_name TEXT, val DOUBLE PRECISION)
+RETURNS DOUBLE PRECISION AS $$
+DECLARE
+    res DOUBLE PRECISION;
+    expr TEXT;
+BEGIN
+    expr := regexp_replace(fn, '\m' || var_name || '\M', '(' || val::TEXT || '::double precision)', 'g');
+    EXECUTE 'SELECT (' || expr || ')::double precision' INTO res;
+    RETURN res;
+END;
+$$ LANGUAGE plpgsql IMMUTABLE;
+
+-- Summation & Product
+CREATE OR REPLACE FUNCTION jera.sum(upb INT, lwb INT, fn TEXT)
+RETURNS DOUBLE PRECISION AS $$
+DECLARE
+    rsum DOUBLE PRECISION := 0;
+BEGIN
+    FOR n IN lwb..upb LOOP
+        rsum := rsum + jera._eval(fn, 'n', n);
+    END LOOP;
+    RETURN rsum;
+END;
+$$ LANGUAGE plpgsql IMMUTABLE;
+
+CREATE OR REPLACE FUNCTION jera.prod(upb INT, lwb INT, fn TEXT)
+RETURNS DOUBLE PRECISION AS $$
+DECLARE
+    rprod DOUBLE PRECISION := 1;
+BEGIN
+    FOR n IN lwb..upb LOOP
+        rprod := rprod * jera._eval(fn, 'n', n);
+    END LOOP;
+    RETURN rprod;
+END;
+$$ LANGUAGE plpgsql IMMUTABLE;
+
+-- Definite Integral (Simpson's Rule)
+CREATE OR REPLACE FUNCTION jera.int(lwb DOUBLE PRECISION, upb DOUBLE PRECISION, fn TEXT)
+RETURNS DOUBLE PRECISION AS $$
+DECLARE
+    steps INT := 10000;
+    dx DOUBLE PRECISION := (upb - lwb) / steps;
+    fnlwb DOUBLE PRECISION := jera._eval(fn, 'x', lwb);
+    fnupb DOUBLE PRECISION := jera._eval(fn, 'x', upb);
+    oddInt DOUBLE PRECISION := 0;
+    evenInt DOUBLE PRECISION := 0;
+BEGIN
+    FOR n IN 1..(steps / 2) LOOP
+        oddInt := oddInt + jera._eval(fn, 'x', lwb + (2 * n - 1) * dx);
+    END LOOP;
+    FOR n IN 1..(steps / 2 - 1) LOOP
+        evenInt := evenInt + jera._eval(fn, 'x', lwb + (2 * n) * dx);
+    END LOOP;
+    RETURN (dx / 3.0) * (fnlwb + fnupb + 4.0 * oddInt + 2.0 * evenInt);
+END;
+$$ LANGUAGE plpgsql IMMUTABLE;
+
+-- Gamma, Factorial, Roots & Logarithms
+CREATE OR REPLACE FUNCTION jera.gamma(z DOUBLE PRECISION)
+RETURNS DOUBLE PRECISION AS $$
+BEGIN
+    RETURN jera.int(0, 100, 'power(x, ' || (z - 1) || ') * power(' || jera.e() || ', -x)');
+END;
+$$ LANGUAGE plpgsql IMMUTABLE;
+
+CREATE OR REPLACE FUNCTION jera.fact(x DOUBLE PRECISION)
+RETURNS DOUBLE PRECISION AS $$ SELECT jera.gamma(x + 1); $$ LANGUAGE SQL IMMUTABLE;
+
+CREATE OR REPLACE FUNCTION jera.nthroot(n DOUBLE PRECISION, x DOUBLE PRECISION)
+RETURNS DOUBLE PRECISION AS $$ SELECT power(x, 1.0 / n); $$ LANGUAGE SQL IMMUTABLE;
+
+CREATE OR REPLACE FUNCTION jera.log(n DOUBLE PRECISION, x DOUBLE PRECISION)
+RETURNS DOUBLE PRECISION AS $$ SELECT log(x) / log(n); $$ LANGUAGE SQL IMMUTABLE;
+
+CREATE OR REPLACE FUNCTION jera.ln(x DOUBLE PRECISION)
+RETURNS DOUBLE PRECISION AS $$ SELECT ln(x); $$ LANGUAGE SQL IMMUTABLE;
+
+-- Trig & Hyperbolic
+CREATE OR REPLACE FUNCTION jera.sin(x DOUBLE PRECISION)   RETURNS DOUBLE PRECISION AS $$ SELECT sin(x); $$ LANGUAGE SQL IMMUTABLE;
+CREATE OR REPLACE FUNCTION jera.cos(x DOUBLE PRECISION)   RETURNS DOUBLE PRECISION AS $$ SELECT cos(x); $$ LANGUAGE SQL IMMUTABLE;
+CREATE OR REPLACE FUNCTION jera.tan(x DOUBLE PRECISION)   RETURNS DOUBLE PRECISION AS $$ SELECT tan(x); $$ LANGUAGE SQL IMMUTABLE;
+CREATE OR REPLACE FUNCTION jera.sec(x DOUBLE PRECISION)   RETURNS DOUBLE PRECISION AS $$ SELECT 1.0 / cos(x); $$ LANGUAGE SQL IMMUTABLE;
+CREATE OR REPLACE FUNCTION jera.csc(x DOUBLE PRECISION)   RETURNS DOUBLE PRECISION AS $$ SELECT 1.0 / sin(x); $$ LANGUAGE SQL IMMUTABLE;
+CREATE OR REPLACE FUNCTION jera.cot(x DOUBLE PRECISION)   RETURNS DOUBLE PRECISION AS $$ SELECT 1.0 / tan(x); $$ LANGUAGE SQL IMMUTABLE;
+
+CREATE OR REPLACE FUNCTION jera.sinh(x DOUBLE PRECISION)  RETURNS DOUBLE PRECISION AS $$ SELECT sinh(x); $$ LANGUAGE SQL IMMUTABLE;
+CREATE OR REPLACE FUNCTION jera.cosh(x DOUBLE PRECISION)  RETURNS DOUBLE PRECISION AS $$ SELECT cosh(x); $$ LANGUAGE SQL IMMUTABLE;
+CREATE OR REPLACE FUNCTION jera.tanh(x DOUBLE PRECISION)  RETURNS DOUBLE PRECISION AS $$ SELECT tanh(x); $$ LANGUAGE SQL IMMUTABLE;
+CREATE OR REPLACE FUNCTION jera.sech(x DOUBLE PRECISION)  RETURNS DOUBLE PRECISION AS $$ SELECT 1.0 / cosh(x); $$ LANGUAGE SQL IMMUTABLE;
+CREATE OR REPLACE FUNCTION jera.csch(x DOUBLE PRECISION)  RETURNS DOUBLE PRECISION AS $$ SELECT 1.0 / sinh(x); $$ LANGUAGE SQL IMMUTABLE;
+CREATE OR REPLACE FUNCTION jera.coth(x DOUBLE PRECISION)  RETURNS DOUBLE PRECISION AS $$ SELECT 1.0 / tanh(x); $$ LANGUAGE SQL IMMUTABLE;
+
+CREATE OR REPLACE FUNCTION jera.asin(x DOUBLE PRECISION)  RETURNS DOUBLE PRECISION AS $$ SELECT asin(x); $$ LANGUAGE SQL IMMUTABLE;
+CREATE OR REPLACE FUNCTION jera.acos(x DOUBLE PRECISION)  RETURNS DOUBLE PRECISION AS $$ SELECT acos(x); $$ LANGUAGE SQL IMMUTABLE;
+CREATE OR REPLACE FUNCTION jera.atan(x DOUBLE PRECISION)  RETURNS DOUBLE PRECISION AS $$ SELECT atan(x); $$ LANGUAGE SQL IMMUTABLE;
+CREATE OR REPLACE FUNCTION jera.asec(x DOUBLE PRECISION)  RETURNS DOUBLE PRECISION AS $$ SELECT acos(1.0 / x); $$ LANGUAGE SQL IMMUTABLE;
+CREATE OR REPLACE FUNCTION jera.acsc(x DOUBLE PRECISION)  RETURNS DOUBLE PRECISION AS $$ SELECT asin(1.0 / x); $$ LANGUAGE SQL IMMUTABLE;
+CREATE OR REPLACE FUNCTION jera.acot(x DOUBLE PRECISION)  RETURNS DOUBLE PRECISION AS $$ SELECT atan(1.0 / x); $$ LANGUAGE SQL IMMUTABLE;
+
+CREATE OR REPLACE FUNCTION jera.asinh(x DOUBLE PRECISION) RETURNS DOUBLE PRECISION AS $$ SELECT asinh(x); $$ LANGUAGE SQL IMMUTABLE;
+CREATE OR REPLACE FUNCTION jera.acosh(x DOUBLE PRECISION) RETURNS DOUBLE PRECISION AS $$ SELECT acosh(x); $$ LANGUAGE SQL IMMUTABLE;
+CREATE OR REPLACE FUNCTION jera.atanh(x DOUBLE PRECISION) RETURNS DOUBLE PRECISION AS $$ SELECT atanh(x); $$ LANGUAGE SQL IMMUTABLE;
+CREATE OR REPLACE FUNCTION jera.asech(x DOUBLE PRECISION) RETURNS DOUBLE PRECISION AS $$ SELECT acosh(1.0 / x); $$ LANGUAGE SQL IMMUTABLE;
+CREATE OR REPLACE FUNCTION jera.acsch(x DOUBLE PRECISION) RETURNS DOUBLE PRECISION AS $$ SELECT asinh(1.0 / x); $$ LANGUAGE SQL IMMUTABLE;
+CREATE OR REPLACE FUNCTION jera.acoth(x DOUBLE PRECISION) RETURNS DOUBLE PRECISION AS $$ SELECT atanh(1.0 / x); $$ LANGUAGE SQL IMMUTABLE;
+
+-- Nabla Vector Calculus (using JSONB points like '{"x": 3, "y": 4}'::jsonb)
+CREATE OR REPLACE FUNCTION jera._eval_point(fn TEXT, P JSONB)
+RETURNS DOUBLE PRECISION AS $$
+DECLARE
+    res DOUBLE PRECISION;
+    expr TEXT := fn;
+    k TEXT;
+    v TEXT;
+BEGIN
+    FOR k, v IN SELECT * FROM jsonb_each_text(P) LOOP
+        expr := regexp_replace(expr, '\m' || k || '\M', '(' || v || '::double precision)', 'g');
+    END LOOP;
+    EXECUTE 'SELECT (' || expr || ')::double precision' INTO res;
+    RETURN res;
+END;
+$$ LANGUAGE plpgsql IMMUTABLE;
+
+CREATE OR REPLACE FUNCTION jera.nabla_pder(fn TEXT, tvar TEXT, P JSONB)
+RETURNS DOUBLE PRECISION AS $$
+DECLARE
+    h DOUBLE PRECISION := 1e-7;
+    val DOUBLE PRECISION := (P ->> tvar)::DOUBLE PRECISION;
+    plus JSONB := jsonb_set(P, ARRAY[tvar], to_jsonb(val + h));
+    minus JSONB := jsonb_set(P, ARRAY[tvar], to_jsonb(val - h));
+BEGIN
+    RETURN (jera._eval_point(fn, plus) - jera._eval_point(fn, minus)) / (2.0 * h);
+END;
+$$ LANGUAGE plpgsql IMMUTABLE;
+
+CREATE OR REPLACE FUNCTION jera.nabla_grad(fn TEXT, P JSONB)
+RETURNS DOUBLE PRECISION[] AS $$
+DECLARE
+    res DOUBLE PRECISION[] := '{}';
+    k TEXT;
+BEGIN
+    FOR k IN SELECT jsonb_object_keys(P) LOOP
+        res := array_append(res, jera.nabla_pder(fn, k, P));
+    END LOOP;
+    RETURN res;
+END;
+$$ LANGUAGE plpgsql IMMUTABLE;
+
+CREATE OR REPLACE FUNCTION jera.nabla_div(field TEXT[], P JSONB)
+RETURNS DOUBLE PRECISION AS $$
+DECLARE
+    total DOUBLE PRECISION := 0;
+    vars TEXT[] := ARRAY(SELECT jsonb_object_keys(P));
+BEGIN
+    FOR i IN 1..array_length(field, 1) LOOP
+        total := total + jera.nabla_pder(field[i], vars[i], P);
+    END LOOP;
+    RETURN total;
+END;
+$$ LANGUAGE plpgsql IMMUTABLE;
+
+CREATE OR REPLACE FUNCTION jera.nabla_curl(field TEXT[], P JSONB)
+RETURNS DOUBLE PRECISION[] AS $$
+BEGIN
+    RETURN ARRAY[
+        jera.nabla_pder(field[3], 'y', P) - jera.nabla_pder(field[2], 'z', P),
+        jera.nabla_pder(field[1], 'z', P) - jera.nabla_pder(field[3], 'x', P),
+        jera.nabla_pder(field[2], 'x', P) - jera.nabla_pder(field[1], 'y', P)
+    ];
+END;
+$$ LANGUAGE plpgsql IMMUTABLE;
+
+CREATE OR REPLACE FUNCTION jera.nabla_lapl(fn TEXT, P JSONB)
+RETURNS DOUBLE PRECISION AS $$
+DECLARE
+    h DOUBLE PRECISION := 1e-5;
+    center DOUBLE PRECISION := jera._eval_point(fn, P);
+    laplt DOUBLE PRECISION := 0;
+    k TEXT;
+    val DOUBLE PRECISION;
+    plus JSONB;
+    minus JSONB;
+BEGIN
+    FOR k IN SELECT jsonb_object_keys(P) LOOP
+        val := (P ->> k)::DOUBLE PRECISION;
+        plus := jsonb_set(P, ARRAY[k], to_jsonb(val + h));
+        minus := jsonb_set(P, ARRAY[k], to_jsonb(val - h));
+        laplt := laplt + (jera._eval_point(fn, plus) - 2.0 * center + jera._eval_point(fn, minus)) / (h * h);
+    END LOOP;
+    RETURN laplt;
+END;
+$$ LANGUAGE plpgsql IMMUTABLE;
